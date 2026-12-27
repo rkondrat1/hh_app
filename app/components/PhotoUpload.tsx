@@ -179,23 +179,17 @@ async function readGps(input: File | Blob | Uint8Array): Promise<{ lat: number; 
   return null
 }
 
-async function getPhotoGps(file: File | Blob, label = 'file'): Promise<{ lat: number; lng: number } | null> {
+async function getPhotoGps(file: File | Blob): Promise<{ lat: number; lng: number } | null> {
   try {
-    const found = await readGps(file)
-    console.log('[exif]', label, 'gps =', found)
-    return found
-  } catch (err) {
-    console.warn('[exif] first attempt failed for', label, String(err))
+    return await readGps(file)
+  } catch {
+    // fall through to the next attempt
   }
   try {
     const patched = await patchHeicHeader(file)
-    if (patched) {
-      const found = await readGps(patched)
-      console.log('[exif]', label, 'gps (patched HEIC header) =', found)
-      return found
-    }
-  } catch (err) {
-    console.warn('[exif] patched attempt failed for', label, String(err))
+    if (patched) return await readGps(patched)
+  } catch {
+    // fall through to the next attempt
   }
   return null
 }
@@ -214,7 +208,7 @@ export default function PhotoUpload({ userId, onResult }: Props) {
     try {
       // Check for GPS EXIF data on the original file before HEIC conversion
       // or canvas compression strip it out.
-      const photoGpsPromise = getPhotoGps(file, file.name)
+      const photoGpsPromise = getPhotoGps(file)
 
       setStatus('reading')
       const { dataUrl, blob } = await processImage(file, () => setStatus('converting'))
@@ -235,7 +229,7 @@ export default function PhotoUpload({ userId, onResult }: Props) {
       ])
 
       // Last resort for HEIC: the server-converted JPEG may have kept the GPS tags.
-      const photoGps = photoGpsOriginal ?? (isHeic(file) ? await getPhotoGps(blob, 'converted jpeg') : null)
+      const photoGps = photoGpsOriginal ?? (isHeic(file) ? await getPhotoGps(blob) : null)
 
       // No "use my current location" fallback: the address comes from the photo's
       // own GPS, or from looking up the restaurant name the scan found.

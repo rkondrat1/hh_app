@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import TurnstileWidget, { TURNSTILE_SITE_KEY } from './TurnstileWidget'
 
 interface Props {
   mode: 'login' | 'signup'
@@ -15,6 +16,8 @@ export default function AuthForm({ mode, onSuccess, onSwitch }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const [captchaReset, setCaptchaReset] = useState(0)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -30,10 +33,17 @@ export default function AuthForm({ mode, onSuccess, onSwitch }: Props) {
       return
     }
 
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setError('Please wait for the verification check to finish, then try again.')
+      return
+    }
+
     setBusy(true)
     try {
       if (mode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(), password, options: { captchaToken: captchaToken ?? undefined },
+        })
         if (error) {
           setError(error.message)
           return
@@ -43,7 +53,7 @@ export default function AuthForm({ mode, onSuccess, onSwitch }: Props) {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: window.location.origin, captchaToken: captchaToken ?? undefined },
         })
         if (error) {
           setError(error.message)
@@ -57,6 +67,11 @@ export default function AuthForm({ mode, onSuccess, onSwitch }: Props) {
       }
     } finally {
       setBusy(false)
+      // A Turnstile token works once, so get a fresh one for any retry.
+      if (TURNSTILE_SITE_KEY) {
+        setCaptchaToken(null)
+        setCaptchaReset(n => n + 1)
+      }
     }
   }
 
@@ -77,6 +92,8 @@ export default function AuthForm({ mode, onSuccess, onSwitch }: Props) {
           value={password} onChange={e => setPassword(e.target.value)}
         />
       </div>
+
+      <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
 
       {error && <p style={{ color: '#c0392b', fontSize: 12, margin: '0 0 10px' }}>{error}</p>}
       {notice && <p style={{ color: '#2d7a4b', fontSize: 12, margin: '0 0 10px' }}>{notice}</p>}
